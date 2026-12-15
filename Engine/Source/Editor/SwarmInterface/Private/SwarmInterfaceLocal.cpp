@@ -90,16 +90,18 @@ private:
 	template<typename MessageType>
 	void MessageSendReliable(MessageType* Message, const FMessageAddress& RecipientAddr)
 	{
+		UScriptStruct* TypeInfo = MessageType::StaticStruct();
+
 		if (!MessageEndpoint.IsValid())
 		{
-			// The connection is closed. The message bus would have taken ownership of the message, so release it here instead.
-			UE_LOGF(LogInit, Warning, "Dropping %ls, the local SwarmInterface connection is closed", *MessageType::StaticStruct()->GetName());
-			Message->~MessageType();
+			// The connection is closed and the message bus will not take ownership of the message, so release it here.
+			UE_LOGF(LogInit, Warning, "Dropping %ls, the local SwarmInterface connection is closed", *TypeInfo->GetName());
+			TypeInfo->DestroyStruct(Message);
 			FMemory::Free(Message);
 			return;
 		}
 
-		MessageEndpoint->Send(Message, MessageType::StaticStruct(), EMessageFlags::Reliable,
+		MessageEndpoint->Send(Message, TypeInfo, EMessageFlags::Reliable,
 			nullptr, TArrayBuilder<FMessageAddress>().Add(RecipientAddr), FTimespan::Zero(), FDateTime::MaxValue());
 	}
 #endif
@@ -235,7 +237,8 @@ int32 FSwarmInterfaceLocalImpl::CloseConnection( void )
 		FPlatformProcess::CloseProc(LightmassProcHandle);
 	}
 	Recipient = FMessageAddress();
-	// The message bus can keep the endpoint alive after we release it, so clear its handlers to stop queued messages from reaching us.
+	// The message bus can keep the endpoint alive after it is released here.
+	// Clear its handlers so that messages which are still queued do not reach this object.
 	FMessageEndpoint::SafeRelease(MessageEndpoint);
 	bIsConnected = false;
 	CallbackFunc = NULL;
